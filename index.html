@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulator Radio Amatir Nusantara</title>
+<meta name="claude:search" content="Game simulator radio amatir berbahasa Indonesia. Pemain memutar frekuensi, melihat waterfall spektrum, mencari stasiun fiktif, memanggil mereka, dan mengisi logbook.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;color-scheme:light;--bg:#d9e0e3;--panel:#f3f6f7;--ink:#14252e;--mute:#4d636e;--line:#a9b9c1;--amber:#ffb238;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1c24;--panel:#1a2d37;--ink:#e4eef2;--mute:#94adb9;--line:#35505e}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1c24;--panel:#1a2d37;--ink:#e4eef2;--mute:#94adb9;--line:#35505e}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Barlow Semi Condensed",system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:14px}h1{font-size:1.7rem;margin:.2em 0}h2{font-size:1.15rem;margin:18px 0 6px}
+.rig{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 8px 24px #0003}
+.lcd{background:radial-gradient(circle at 50% 0,#ffd27a,var(--amber));color:#2a1800;border-radius:8px;padding:8px 12px;box-shadow:inset 0 3px 10px #0006}
+#freq{font-size:clamp(2.4rem,12vw,4rem);font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+#meter{height:10px;background:#0003;margin-top:6px}#meter i{display:block;height:100%;width:0;background:#2a1800}
+canvas{width:100%;height:190px;display:block;margin:10px 0;background:#000820;border-radius:8px;cursor:crosshair;touch-action:none}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+button{font:600 1rem inherit;font-family:inherit;flex:1;min-width:64px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
+#call{background:#c9362b;color:#fff;border:0;flex-basis:100%}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+input[type=range]{width:100%;accent-color:#d48a12;height:32px}
+#chat{min-height:74px;max-height:180px;overflow:auto;border-left:3px solid var(--amber);padding-left:10px}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+small{color:var(--mute)}
+.key{padding:26px 10px;font-size:1.3rem;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.key:active{background:var(--amber);color:#2a1800}#typed{min-height:1.5em;font-size:1.3rem;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>Simulator Radio Amatir Nusantara</h1>
+<div class="rig">
+<div class="lcd"><div><span id="freq"></span> MHz</div><div id="status"></div><div id="meter"><i></i></div></div>
+<canvas id="wf" width="600" height="190" aria-label="Waterfall spektrum, ketuk untuk pindah frekuensi"></canvas>
+<input id="dial" type="range" min="0" max="1000" value="500" aria-label="Putar frekuensi">
+<div class="row" id="bands"></div>
+<div class="row"><button id="voice" aria-pressed="true">Mode suara</button><button id="cw" aria-pressed="false">Mode CW (morse)</button></div>
+<div class="row"><button id="down">− 1 kHz</button><button id="up">+ 1 kHz</button><button id="sound" aria-pressed="false">Suara mati</button></div>
+<div class="row"><button id="call">Panggil stasiun ini</button></div>
+</div>
+<h2>Paddle morse</h2>
+<div class="row"><button class="key" id="dit">• Dit (Z)</button><button class="key" id="dah">— Dah (X)</button></div>
+<div id="typed" aria-live="polite"></div>
+<div class="row"><button id="clear">Hapus ketikan</button></div>
+<small>Tahan untuk mengulang, tahan keduanya untuk bergantian. Ketik CQ saat ada sinyal untuk memanggil.</small>
+<p><a id="dl" hidden style="color:inherit">Unduh game ini</a></p>
+<h2>Percakapan</h2>
+<div id="chat" aria-live="polite">Cari garis terang di waterfall, ketuk, lalu panggil.</div>
+<h2>Logbook <span id="score"></span></h2>
+<div class="scroll"><table><thead><tr><th>Jam</th><th>Callsign</th><th>Kota</th><th>MHz</th><th>RST</th></tr></thead><tbody id="log"></tbody></table></div>
+<p><small>Semua stasiun dan callsign di sini fiktif. Ini permainan, tidak memancarkan sinyal radio.</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const BANDS=[["80 m",3.5,3.9],["40 m",7,7.2],["20 m",14,14.35],["2 m",144,148]];
+const CITY=[["YB0","Jakarta"],["YB1","Bandung"],["YB2","Semarang"],["YB3","Surabaya"],["YB5","Padang"],["YB7","Balikpapan"],["YB8","Makassar"],["YB9","Denpasar"]];
+let band=1,pos=.5,stations={},log=[],audio,noise,tone,busy=false;
+try{log=JSON.parse(localStorage.getItem("log"))||[]}catch(e){}
+const rnd=n=>Math.floor(Math.random()*n);
+function list(){return stations[band]||=Array.from({length:6},(_,i)=>{const c=CITY[rnd(8)];return{p:.08+i*.165+Math.random()*.05,call:c[0]+"Z"+String.fromCharCode(65+rnd(26),65+rnd(26)),city:c[1],amp:.5+Math.random()*.5}})}
+const mhz=p=>BANDS[band][1]+p*(BANDS[band][2]-BANDS[band][1]);
+function near(){let best=null,s=0;for(const x of list()){const v=Math.max(0,1-Math.abs(x.p-pos)/.025)*x.amp;if(v>s){s=v;best=x}}return{best,s}}
+function tune(p){pos=Math.min(1,Math.max(0,p));$("dial").value=pos*1000;update()}
+function update(){const{best,s}=near();$("freq").textContent=mhz(pos).toFixed(3);
+$("status").textContent=s>.3?"Sinyal masuk: "+best.call:"Hanya desis. Terus cari.";
+$("meter").firstChild.style.width=(8+s*92)+"%";$("call").disabled=busy;
+if(audio){const on=$("sound").getAttribute("aria-pressed")==="true";noise.gain.value=on?.06*(1-s):0;tone.g.gain.value=on&&!busy?s*.07:0;tone.o.frequency.value=600+(best?(best.p-pos)*8000:0)}}
+function say(who,text){const d=document.createElement("div");d.textContent=who+": "+text;$("chat").append(d);$("chat").scrollTop=1e6}
+function render(){$("log").innerHTML="";for(const q of log){const tr=$("log").insertRow();for(const v of q)tr.insertCell().textContent=v}
+$("score").textContent="("+new Set(log.map(q=>q[1])).size+" stasiun)"}
+let mode="voice";
+for(const m of["voice","cw"])$(m).onclick=()=>{mode=m;for(const n of["voice","cw"])$(n).setAttribute("aria-pressed",n===m)};
+const bags={},pick=(k,a)=>{if(!bags[k]?.length){bags[k]=[...a].sort(()=>Math.random()-.5)}return bags[k].pop()};
+const NAMES=["Budi","Sari","Agus","Dewi","Joko","Rina","Made","Andi","Putri","Hendra"];
+const OPEN=["Selamat bergabung","Wah, sinyalnya masuk","Halo, rekan","Senang bertemu di udara","Diterima dengan baik","Siap, saya dengar","Salam kenal","Akhirnya ada yang panggil"];
+const NEWS=["cuaca di sini cerah","di sini sedang hujan deras","saya pakai antena dipole di atap","ini radio rakitan sendiri","saya baru pulang kerja","kopi saya masih panas","daya pancar saya lima watt saja","antena saya baru dipasang kemarin","udara malam ini ramai sekali","saya sedang latihan net darurat"];
+const END=["Tujuh tiga, sampai jumpa.","Salam hangat, tujuh tiga.","Semoga jumpa lagi di frekuensi ini.","Silakan kembali, saya tutup dulu.","Selamat mengudara, tujuh tiga."];
+const MORSE=Object.fromEntries("A.-,B-...,C-.-.,D-..,E.,F..-.,G--.,H....,I..,J.---,K-.-,L.-..,M--,N-.,O---,P.--.,Q--.-,R.-.,S...,T-,U..-,V...-,W.--,X-..-,Y-.--,Z--..,0-----,1.----,2..---,3...--,4....-,5.....,6-....,7--...,8---..,9----.".split(",").map(x=>[x[0],x.slice(1)]));
+function morse(text){const o=audio.createOscillator(),g=audio.createGain(),u=.065,on=$("sound").getAttribute("aria-pressed")==="true";o.frequency.value=560+rnd(180);g.gain.value=0;o.connect(g).connect(audio.destination);let t=audio.currentTime+.1;for(const ch of text){if(ch===" "){t+=u*4;continue}for(const m of MORSE[ch]||""){const len=m==="."?u:u*3;g.gain.setValueAtTime(on?.12:0,t);g.gain.setValueAtTime(0,t+len);t+=len+u}t+=u*2}o.start();o.stop(t);return(t-audio.currentTime)*1000}
+function speak(text,who){if(!window.speechSynthesis||$("sound").getAttribute("aria-pressed")!=="true")return 1500;speechSynthesis.cancel();const m=new SpeechSynthesisUtterance(text);m.lang="id-ID";m.pitch=who.pitch;m.rate=who.rate;speechSynthesis.speak(m);return 1000+text.length*85}
+$("call").onclick=()=>{const{best,s}=near();if(!audio)$("sound").click();$("chat").textContent="";
+if(s<=.3){say("Anda","CQ CQ, ada yang mendengar?");say("Radio","Tidak ada balasan. Pas-kan frekuensi ke garis terang.");return}
+best.name||=NAMES[rnd(NAMES.length)];best.pitch||=.7+Math.random()*.7;best.rate||=.9+Math.random()*.25;
+const cw=mode==="cw",f=mhz(pos).toFixed(3),rst=(s>.7?"59":s>.5?"57":"55")+(cw?"9":"");busy=true;update();
+say("Anda",cw?best.call+" DE YD0GAME K":best.call+", di sini YD0GAME, mohon diterima.");
+const reply=cw?"YD0GAME DE "+best.call+" "+pick("c",["GM","GA","GE","TNX","FB"])+" UR "+rst+" NAME "+best.name.toUpperCase()+" "+pick("q",["73","73 GL","CUL 73","HW K"]):pick("o",OPEN)+". Laporan sinyal "+rst.split("").join(" ")+", nama saya "+best.name+" di "+best.city+", "+pick("n",NEWS)+". "+pick("e",END);
+setTimeout(()=>{say(best.call,reply);const wait=cw?morse(reply):speak(reply,best);
+setTimeout(()=>{say("Anda","Kontak tercatat.");log.unshift([new Date().toTimeString().slice(0,5),best.call,best.city,f,rst]);try{localStorage.setItem("log",JSON.stringify(log))}catch(e){}render();busy=false;update()},wait+300)},900)};
+BANDS.forEach((b,i)=>{const e=document.createElement("button");e.textContent=b[0];e.setAttribute("aria-pressed",i===band);e.onclick=()=>{band=i;[...$("bands").children].forEach((c,j)=>c.setAttribute("aria-pressed",j===i));update()};$("bands").append(e)});
+$("dial").oninput=e=>tune(e.target.value/1000);
+const step=d=>tune(pos+d*.001/(BANDS[band][2]-BANDS[band][1]));
+$("down").onclick=()=>step(-1);$("up").onclick=()=>step(1);
+$("sound").onclick=()=>{if(!audio){audio=new(window.AudioContext||webkitAudioContext)();const buf=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate),d=buf.getChannelData(0);d.forEach((_,i)=>d[i]=Math.random()*2-1);const src=audio.createBufferSource();src.buffer=buf;src.loop=true;noise=audio.createGain();src.connect(noise).connect(audio.destination);src.start();const o=audio.createOscillator(),g=audio.createGain();g.gain.value=0;o.connect(g).connect(audio.destination);o.start();tone={o,g}}
+audio.resume();const on=$("sound").getAttribute("aria-pressed")!=="true";$("sound").setAttribute("aria-pressed",on);$("sound").textContent=on?"Suara hidup":"Suara mati";update()};
+const cv=$("wf"),c=cv.getContext("2d");
+cv.onpointerdown=e=>{const r=cv.getBoundingClientRect();tune((e.clientX-r.left)/r.width)};
+let last=0;function draw(t){requestAnimationFrame(draw);if(t-last<60)return;last=t;
+c.drawImage(cv,0,60,600,128,0,62,600,128);
+c.fillStyle="#000820";c.fillRect(0,0,600,62);
+const st=list();c.beginPath();
+for(let x=0;x<600;x+=2){let v=Math.random()*.18;for(const s of st){const d=(x/600-s.p)/.008;v+=s.amp*Math.exp(-d*d)*(.65+Math.random()*.35)}v=Math.min(v,1);
+c.fillStyle=`hsl(${230-v*190} 95% ${8+v*62}%)`;c.fillRect(x,60,2,2);c.lineTo(x,58-v*52)}
+c.strokeStyle="#7fe3ff";c.stroke();c.fillStyle="#ff4d3d";c.fillRect(pos*600-1,0,2,60)}
+const U=.09,held={".":false,"-":false},TXT=Object.fromEntries(Object.entries(MORSE).map(([k,v])=>[v,k]));
+let keying=false,prev="",code="",typed="",t1,t2;
+function key(){if(keying)return;const e=held["."]&&held["-"]?(prev==="."?"-":"."):held["."]?".":held["-"]?"-":null;if(!e)return;clearTimeout(t1);clearTimeout(t2);keying=true;prev=e;code+=e;const len=e==="."?U:U*3,o=audio.createOscillator(),g=audio.createGain(),now=audio.currentTime;o.frequency.value=650;g.gain.value=$("sound").getAttribute("aria-pressed")==="true"?.12:0;o.connect(g).connect(audio.destination);o.start(now);o.stop(now+len);
+setTimeout(()=>{keying=false;key();if(!keying){t1=setTimeout(letter,U*2000);t2=setTimeout(word,U*6000)}},(len+U)*1000)}
+function letter(){typed+=TXT[code]||"?";code="";$("typed").textContent=typed}
+function word(){if(typed.endsWith("CQ")&&!busy&&near().s>.3){mode="voice";$("cw").click();$("call").click()}typed+=" "}
+function press(k,v){if(v){if(!audio)$("sound").click();audio.resume()}held[k]=v;if(v)key()}
+for(const[id,k]of[["dit","."],["dah","-"]]){const b=$(id);b.onpointerdown=()=>press(k,true);b.onpointerup=b.onpointercancel=b.onpointerleave=()=>press(k,false);b.oncontextmenu=e=>e.preventDefault()}
+const KEYS={z:".",x:"-"};
+onkeydown=e=>{const k=KEYS[e.key.toLowerCase()];if(k&&!e.repeat)press(k,true)};
+onkeyup=e=>{const k=KEYS[e.key.toLowerCase()];if(k)press(k,false)};
+onblur=()=>{held["."]=held["-"]=false};
+$("clear").onclick=()=>{typed=code="";$("typed").textContent=""};
+if(location.hostname.endsWith(".github.io")){$("dl").href="https://github.com/"+location.hostname.split(".")[0]+"/"+location.pathname.split("/")[1]+"/releases/latest";$("dl").hidden=false}
+render();update();requestAnimationFrame(draw);
+</script>
+</body>
+</html>
